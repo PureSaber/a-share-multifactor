@@ -229,7 +229,7 @@ def test_corporate_action_window_remains_blocked(setup_decision, tmp_path):
     assert not (output / "paper_state.json").exists()
 
 
-@pytest.mark.parametrize("change", ["code", "dependency", "legacy"])
+@pytest.mark.parametrize("change", ["code", "dependency", "source", "legacy"])
 def test_account_cannot_rewrite_history_with_changed_execution(
     setup_decision, tmp_path, monkeypatch, change
 ):
@@ -242,6 +242,8 @@ def test_account_cannot_rewrite_history_with_changed_execution(
         monkeypatch.setattr(flow, "_code_version", lambda *_: "b" * 40)
     elif change == "dependency":
         monkeypatch.setattr(flow, "_dependency_revisions", lambda: {"quant-data-kit": "b" * 40})
+    elif change == "source":
+        monkeypatch.setattr(flow, "_source_identity", lambda: {"strategy": {"run.py": "b" * 64}})
     else:
         state = json.loads(state_path.read_text())
         del state["execution_identity"]

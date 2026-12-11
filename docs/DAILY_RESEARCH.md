@@ -5,6 +5,12 @@ factor specification and future holdout. `quant-pipeline` runs the producer,
 indexes successful and blocked decisions, and regenerates the report-hub page.
 Use the integrated install profile in quant-workspace, not mixed historical tags.
 
+Local notes and uncommitted strategy edits do not block research runs. Records
+keep the base Git revision and a `source_identity` fingerprint of the actual
+strategy and installed internal Python sources. Standard exports include the same
+source fingerprint in their configuration, so the base revision alone is not an
+identity for locally modified code.
+
 ```sh
 python -m a_share_multifactor.decision_workflow --config configs/decision_daily.yaml --output ../daily-runs
 python -m a_share_multifactor.research_case --config configs/decision_daily.yaml --inputs INPUT_DIRECTORY --output NEW_CASE_DIRECTORY --sessions 40

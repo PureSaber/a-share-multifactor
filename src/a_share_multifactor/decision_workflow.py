@@ -1,4 +1,4 @@
-﻿"""Real public daily data -> reproducible research -> one paper decision card.
+"""Real public daily data -> reproducible research -> one paper decision card.
 
 This bounded watchlist profile is deliberately distinct from historical index
 research and from the L2 market-data release certification.
@@ -35,6 +35,7 @@ from a_share_multifactor.run_contract import (
     _code_version,
     _installed_internal_dependencies,
     _replay,
+    _source_identity,
     _write_certified_v2,
     replay_results,
 )
@@ -408,6 +409,7 @@ def _run_decision(
         identity = {
             "code_version": _code_version(Path(__file__).resolve().parents[2]),
             "internal_dependencies": _dependency_revisions(),
+            "source_identity": _source_identity(),
         }
         card["evidence"].update(identity)
         study = settings.get("study", {})
@@ -617,7 +619,9 @@ def _run_decision(
             }
         )
         ic = analyze_factors(diagnostic_panel, config.factors, config.forward_return_col)
-        decay = analyze_ic_decay(diagnostic_panel, config.factors, [1, 5, 20], basis=config.ic_return_basis)
+        decay = analyze_ic_decay(
+            diagnostic_panel, config.factors, [1, 5, 20], basis=config.ic_return_basis
+        )
         snapshots = {name: f"sha256:{entry['sha256']}" for name, entry in manifest["files"].items()}
         _write_certified_v2(
             run_dir,
