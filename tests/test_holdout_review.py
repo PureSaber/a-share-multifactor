@@ -47,4 +47,5 @@ def test_forward_holdout_cannot_be_evaluated_early_and_seals_complete_window(
         now=datetime(2027, 1, 1, tzinfo=timezone.utc),
     )
     assert result["observations"] == 5
+    assert "source_identity" in result["code_identity"]
     assert "strategy_net" in result
