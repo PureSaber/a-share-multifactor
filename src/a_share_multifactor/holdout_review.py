@@ -28,7 +28,7 @@ def evaluate(db: Path, study_id: str, run: Path, *, now=None) -> dict:
         raise ValueError("Run does not reach the end of the registered holdout")
     if card["status"] == "blocked" or card["evidence"].get("study_id") != study_id:
         raise ValueError("Run is not a completed observation from this study")
-    identity = {key: card["evidence"][key] for key in ("code_version", "internal_dependencies")}
+    identity = {key: card["evidence"].get(key) for key in spec["code_identity"]}
     if identity != spec["code_identity"]:
         raise ValueError("Holdout strategy/dependencies differ from preregistration")
     manifest = load_and_validate_standard_run(run)

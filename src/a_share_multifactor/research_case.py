@@ -24,6 +24,7 @@ from a_share_multifactor.run_contract import (
     _code_version,
     _installed_internal_dependencies,
     _replay,
+    _source_identity,
     _target_schedule,
     replay_results,
 )
@@ -61,6 +62,7 @@ def run_case(config_path: Path, inputs: Path, output: Path, *, sessions: int = 1
     identity = {
         "code_version": _code_version(Path(__file__).resolve().parents[2]),
         "dependencies": _installed_internal_dependencies(),
+        "source_identity": _source_identity(),
     }
     parameters = {
         "config_sha256": sha256(config_path),

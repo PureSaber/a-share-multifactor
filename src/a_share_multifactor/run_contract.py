@@ -204,6 +204,7 @@ _V2_COLUMNS = {
 
 
 def _code_version(repo_root: Path) -> str:
+    """Return the base revision; executed source bytes are recorded separately."""
     if not (repo_root / ".git").exists():
         distribution = importlib.metadata.distribution("a-share-multifactor")
         direct = json.loads(distribution.read_text("direct_url.json") or "{}")
@@ -211,14 +212,20 @@ def _code_version(repo_root: Path) -> str:
         if len(revision) != 40 or any(c not in "0123456789abcdef" for c in revision):
             raise RuntimeError("installed strategy requires immutable VCS provenance")
         return revision
-    status = subprocess.check_output(
-        ["git", "status", "--porcelain=v1", "--untracked-files=all"],
-        cwd=repo_root,
-        text=True,
-    )
-    if status.strip():
-        raise RuntimeError("certified runs require a clean Git worktree")
     return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo_root, text=True).strip()
+
+
+def _source_identity() -> dict[str, dict[str, str]]:
+    """Fingerprint installed Python sources, including local and untracked edits."""
+    identity = {}
+    for name in ("a-share-multifactor", *_DEPENDENCIES):
+        package = importlib.import_module(name.replace("-", "_"))
+        root = Path(package.__file__).resolve().parent
+        identity[name] = {
+            path.relative_to(root).as_posix(): _file_sha256(path)
+            for path in sorted(root.rglob("*.py"))
+        }
+    return identity
 
 
 def _installed_internal_dependencies() -> dict[str, str]:
@@ -1877,6 +1884,7 @@ def _write_certified_v2(
         "margin": ["portfolio_snapshots"],
     }
     config_payload = asdict(config)
+    config_payload["source_identity"] = _source_identity()
     config_payload["certification"] = {
         "path": "qexec-deterministic-replay",
         "legacy_modules": ["trading_costs", "trade_ledger"],

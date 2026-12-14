@@ -335,7 +335,7 @@ def test_public_views_use_the_same_replay(tmp_path, monkeypatch):
     assert not (run / "long_short.csv").exists()
 
 
-def test_code_version_fails_closed_on_dirty_tree(tmp_path: Path) -> None:
+def test_base_revision_allows_notes_and_source_edits(tmp_path: Path) -> None:
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
     subprocess.run(["git", "config", "user.name", "M4 Test"], cwd=tmp_path, check=True)
     subprocess.run(["git", "config", "user.email", "m4@example.invalid"], cwd=tmp_path, check=True)
@@ -343,11 +343,30 @@ def test_code_version_fails_closed_on_dirty_tree(tmp_path: Path) -> None:
     tracked.write_text("clean\n", encoding="utf-8")
     subprocess.run(["git", "add", "tracked.txt"], cwd=tmp_path, check=True)
     subprocess.run(["git", "commit", "-q", "-m", "fixture"], cwd=tmp_path, check=True)
-    assert len(_code_version(tmp_path)) == 40
+    revision = _code_version(tmp_path)
+    assert len(revision) == 40
 
     tracked.write_text("dirty\n", encoding="utf-8")
-    with pytest.raises(RuntimeError, match="clean Git worktree"):
-        _code_version(tmp_path)
+    (tmp_path / "notes.md").write_text("research notes\n", encoding="utf-8")
+    assert _code_version(tmp_path) == revision
+
+
+def test_source_identity_changes_with_code_but_not_notes(tmp_path, monkeypatch):
+    package = tmp_path / "src" / "strategy"
+    package.mkdir(parents=True)
+    module = package / "__init__.py"
+    module.write_text("VALUE = 1\n", encoding="utf-8")
+    monkeypatch.setattr(
+        run_contract.importlib, "import_module", lambda _: SimpleNamespace(__file__=str(module))
+    )
+    original = run_contract._source_identity()
+    (tmp_path / "README.md").write_text("updated notes\n", encoding="utf-8")
+    assert run_contract._source_identity() == original
+    module.write_text("VALUE = 2\n", encoding="utf-8")
+    changed = run_contract._source_identity()
+    assert changed != original
+    (package / "new_factor.py").write_text("VALUE = 3\n", encoding="utf-8")
+    assert run_contract._source_identity() != changed
 
 
 def test_installed_dependency_provenance_uses_wheel_commit_or_release(tmp_path, monkeypatch):
@@ -374,7 +393,7 @@ def test_installed_dependency_provenance_uses_wheel_commit_or_release(tmp_path, 
     assert set(run_contract._installed_internal_dependencies().values()) == {"a" * 40}
 
 
-def test_portfolio_dependency_is_frozen_and_dirty_state_fails_closed(tmp_path, monkeypatch):
+def test_portfolio_dependency_keeps_base_revision_with_local_edits(tmp_path, monkeypatch):
     assert "quant-portfolio" in run_contract._DEPENDENCIES
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
     subprocess.run(["git", "config", "user.name", "Portfolio Test"], cwd=tmp_path, check=True)
@@ -396,8 +415,7 @@ def test_portfolio_dependency_is_frozen_and_dirty_state_fails_closed(tmp_path, m
     revision = run_contract._installed_internal_dependencies()["quant-portfolio"]
     assert len(revision) == 40
     module.write_text("# dirty\n", encoding="utf-8")
-    with pytest.raises(RuntimeError, match="clean Git worktree"):
-        run_contract._installed_internal_dependencies()
+    assert run_contract._installed_internal_dependencies()["quant-portfolio"] == revision
 
 
 @pytest.mark.parametrize("corruption", ["missing_mark", "unexpected_margin"])
