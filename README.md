@@ -1,5 +1,23 @@
 # A-Share Multifactor
 
+## 按研究目的选择入口
+
+安装并激活本仓环境后，建议从无需行情下载的合成样例开始。在仓库根目录运行以下命令，输出目录请选空目录。
+
+~~~sh
+python -m a_share_multifactor.ic_smoke --config configs/ic_smoke.yaml --output outputs/ic-smoke-demo
+~~~
+
+先看 manifest.yaml 的样本数和收益起点，再看 ic_summary.csv 与 ic_series。默认样例包含 240 行，收益从下一次开盘起算。这里只检查因子与相关性计算。
+
+|目标|已有输入和命令|先看什么|
+|---|---|---|
+|分层回测|先完成下文只读预检，再按同一配置和缓存运行 asm-backtest|outputs/latest 的累计收益和报告|
+|比较参数|价格缓存与配置交给 asm-grid-search|默认 outputs/grid_search.csv，比较分组数量及缩尾设置|
+|生成日周模拟决策|按[决策工作流](docs/research-decision-workflow.md)准备数据，执行 asm-decision|默认 outputs/decisions/latest.json 指向本次结果|
+
+**Quant Studio**　给 a-share-multifactor 配置独立 Python，在 a-share-four-factor 模板选缓存根目录（QUANT_ASHARE_DATA_ROOT）。该入口调用 preflight 和 backtest。参数扫描与模拟决策另用上表命令。缓存欠缺时先查历史成员、披露时间、基准和交易状态。
+
 旧版分组回测按调仓时可见的分数确定持仓，不再先删除未来收益缺失的股票。
 已形成组合的缺失收益或中途整期缺失会报错，不重新分配权重；尚未成熟的末端区间不计收益。
 多空收益扣除多、空两条腿各自的换手费用；独立分组净收益列仍保留原含义。
@@ -138,7 +156,9 @@ python -m venv .venv
 # macOS / Linux
 # source .venv/bin/activate
 
-pip install -e ".[dev]"
+python -m pip install --no-deps -r requirements.lock
+python -m pip install --no-deps --no-build-isolation -e .
+python -m pip check
 
 # 2. （可选）复制环境变量模板
 copy .env.example .env   # Windows
