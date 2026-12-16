@@ -24,7 +24,7 @@ dependencies = [
     "quant-execution @ git+https://github.com/PureSaber/quant-execution.git@f31022edf5272b4cda6e7c0ff4d0eefa671a68fa",
     "quant-lab @ git+https://github.com/PureSaber/quant-lab.git@1638f7bfe57526155da99c219bae1607460178df",
     "quant-portfolio @ git+https://github.com/PureSaber/quant-portfolio.git@1f95b427443282c9133963867ee81c510d081bc1",
-    "quant-risk-monitor @ git+https://github.com/PureSaber/quant-risk-monitor.git@66a6d1e034713a7bece9293a198307d23b1882f0",
+    "quant-risk-monitor @ git+https://github.com/PureSaber/quant-risk-monitor.git@8db74d2a18d5ccc981045acfee917725d765f9a6",
 ]
 
 [project.optional-dependencies]

@@ -1,0 +1,119 @@
+"""Write a deterministic synthetic Studio cache in a new directory, without network access."""
+
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+
+def build(root):
+    root.mkdir(parents=True)
+    dates = pd.bdate_range("2023-11-01", periods=137)
+    symbols = [f"S{i:03d}" for i in range(10)]
+    rng = np.random.default_rng(32)
+
+    def write(frame, name):
+        path = root / "cn_a" / (name + ".parquet")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        frame.to_parquet(path, index=False)
+
+    prices, facts, forecasts, flows = [], [], [], []
+    for i, symbol in enumerate(symbols):
+        closes = ((10 + i) * np.exp(rng.normal(0.0003, 0.008, len(dates)).cumsum())).round(2)
+        for n, (d, price) in enumerate(zip(dates, closes, strict=True)):
+            prices.append(
+                {
+                    "symbol": symbol,
+                    "date": d,
+                    "open": price,
+                    "close": price,
+                    "high": price + 0.1,
+                    "low": price - 0.1,
+                    "volume": 1000000,
+                    "is_st": False,
+                    "industry": f"sector{i % 3}",
+                    "source": "synthetic",
+                    "adjustment": "none",
+                }
+            )
+            flows.append({"symbol": symbol, "date": d, "northbound_hold_ratio": 2 + 0.01 * i * n})
+            if n % 50 == 0:
+                facts.append(
+                    {
+                        "symbol": symbol,
+                        "date": d,
+                        "available_at": d,
+                        "market_cap": 1e9 * (i + 1),
+                        "pe_ratio": 10 + i,
+                        "pb_ratio": 1 + 0.1 * i,
+                    }
+                )
+                forecasts.append(
+                    {"symbol": symbol, "effective_date": d, "forecast_score": (i + n) % 4}
+                )
+    frame = pd.DataFrame(prices)
+    write(frame, "daily/prices")
+    write(frame[["symbol", "date"]].assign(in_universe=1), "universe/hs300_membership")
+    write(pd.DataFrame(facts), "fundamentals")
+    write(pd.DataFrame(forecasts), "alt/earnings_forecast")
+    write(pd.DataFrame(flows), "alt/northbound_holdings")
+    write(
+        pd.DataFrame(
+            [
+                {"date": d, "industry": f"sector{i}", "industry_return": 0.001 * (i + 1)}
+                for d in dates
+                for i in range(3)
+            ]
+        ),
+        "alt/industry_returns",
+    )
+    write(
+        pd.DataFrame(
+            {
+                "date": dates,
+                "benchmark_return": 0.001,
+                "benchmark_kind": "total_return",
+                "benchmark_symbol": "H00300",
+            }
+        ),
+        "benchmark/hs300_index",
+    )
+    # A second, marked sleeve holds a synthetic ETF and cash. No orders are sent for that sleeve.
+    peer_nav = 50000 * np.exp(rng.normal(0, 0.004, len(dates)).cumsum())
+    context = {
+        "evidence_kind": "synthetic",
+        "budget_shares": {"ashare": 0.7, "fund": 0.3},
+        "dynamic_budget": {"window": 10, "volatility_floor": 0.003},
+        "lookthrough": {"funds": ["DEMO-ETF"], "base_currency": "CNY", "max_age_days": 365},
+        "disclosures": [
+            {
+                "disclosure_id": "demo",
+                "fund_id": "DEMO-ETF",
+                "holding_date": "2023-10-20",
+                "available_at": "2023-10-23T00:00:00Z",
+                "instrument_id": s,
+                "asset_type": "security",
+                "currency": "CNY",
+                "weight": 0.5,
+                "source": "synthetic",
+                "evidence_id": "demo",
+            }
+            for s in symbols[:2]
+        ],
+        "sessions": {
+            d.date().isoformat(): {
+                "available_at": d.date().isoformat() + "T07:00:00Z",
+                "companions": {"fund": {"nav": round(nav, 2), "weights": {"DEMO-ETF": 0.20}}},
+                "classifications": {s: f"sector{i % 3}" for i, s in enumerate(symbols)},
+                "exposures": {s: {"size": (i - 4.5) / 5} for i, s in enumerate(symbols)},
+            }
+            for d, nav in zip(dates, peer_nav, strict=True)
+        },
+    }
+    (root / "layered_risk.json").write_text(json.dumps(context, indent=2), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    build(Path(sys.argv[1]))

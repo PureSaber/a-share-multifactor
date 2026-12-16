@@ -505,6 +505,7 @@ class _TargetWeightStrategy:
         execution_policy=None,
         risk_schedule=None,
         risk_gate=None,
+        layered_risk=None,
     ) -> None:
         self.schedule = schedule
         self.ledger = ledger
@@ -519,6 +520,7 @@ class _TargetWeightStrategy:
         self.execution_policy = execution_policy
         self.risk_schedule = risk_schedule or {}
         self.risk_gate = risk_gate
+        self.layered_risk = layered_risk
         self.reset()
 
     def reset(self) -> None:
@@ -527,6 +529,7 @@ class _TargetWeightStrategy:
         self._peak_nav = float(self.initial_capital)
         self._closing_prices = {}
         self._closing_dates = {}
+        self._liquid_dates = {}
         self._risk_halted = False
         self._risk_halt_reason = None
         self._risk_checks = []
@@ -542,6 +545,7 @@ class _TargetWeightStrategy:
             "peak_nav": self._peak_nav,
             "closing_prices": self._closing_prices.copy(),
             "closing_dates": self._closing_dates.copy(),
+            "liquid_dates": self._liquid_dates.copy(),
             "risk_halted": self._risk_halted,
             "risk_halt_reason": self._risk_halt_reason,
             "risk_checks": list(self._risk_checks),
@@ -557,6 +561,7 @@ class _TargetWeightStrategy:
         self._peak_nav = state["peak_nav"]
         self._closing_prices = state["closing_prices"].copy()
         self._closing_dates = state.get("closing_dates", {}).copy()
+        self._liquid_dates = state.get("liquid_dates", {}).copy()
         self._risk_halted = state["risk_halted"]
         self._risk_halt_reason = state["risk_halt_reason"]
         self._risk_checks = list(state["risk_checks"])
@@ -719,12 +724,14 @@ class _TargetWeightStrategy:
                 for symbol in set(target_weights) | set(current_weights)
             )
             cost_per_turnover = self.risk_limits.get("estimated_cost_rate_per_turnover")
+            classifications = self.risk_schedule.get(event.trading_day, {}).get(
+                "classifications", self.risk_limits.get("classifications", {})
+            )
+            cost = None if cost_per_turnover is None else turnover * Decimal(str(cost_per_turnover))
             result = check_decision_portfolio(
                 target_weights=target_weights,
                 current_weights=current_weights,
-                classifications=self.risk_schedule.get(event.trading_day, {}).get(
-                    "classifications", self.risk_limits.get("classifications", {})
-                ),
+                classifications=classifications,
                 limits=DecisionPortfolioLimits.from_mapping(
                     {
                         key: value
@@ -740,13 +747,19 @@ class _TargetWeightStrategy:
                         }
                     }
                 ),
-                estimated_cost_rate=(
-                    None
-                    if cost_per_turnover is None
-                    else turnover * Decimal(str(cost_per_turnover))
-                ),
+                estimated_cost_rate=cost,
             )
             payload = result.to_dict()
+            if self.layered_risk:
+                from a_share_multifactor.layered_risk import review
+
+                layered = review(
+                    self, event, nav, current_weights, target_weights, classifications, cost
+                )
+                payload["layered"] = layered
+                payload["alerts"].extend(layered["alerts"])
+                payload["count"] = len(payload["alerts"])
+                payload["has_critical"] |= layered["has_critical"]
             payload["cost_forecast"] = {
                 "nav": str(nav),
                 "turnover": str(turnover),
@@ -836,6 +849,8 @@ class _TargetWeightStrategy:
             return ()
         self._closing_prices[event.instrument_id] = event.close_price
         self._closing_dates[event.instrument_id] = event.trading_day
+        if self.layered_risk and event.volume.units > 0:
+            self._liquid_dates[event.instrument_id] = event.trading_day
         return self._after_close(context, event)
 
     def _after_close(self, context, event):
@@ -853,7 +868,7 @@ class _TargetWeightStrategy:
         current = {
             symbol: int(_decimal(quantity)) for symbol, quantity in snapshot.positions.items()
         }
-        if self.risk_schedule or self.risk_limits:
+        if self.risk_schedule or self.risk_limits or self.layered_risk:
             compliant = self._portfolio_check(
                 target=current, current=current, nav=nav_decimal, event=event, stage="realized"
             )
@@ -1041,6 +1056,7 @@ class _TargetWeightStrategy:
             return ()
         if not self._portfolio_check(target=target, current=current, nav=nav_decimal, event=event):
             self._deferred_targets = {}
+            self._target_active = False
             return ()
         if self.execution_policy is not None:
             if new_target:
@@ -1496,6 +1512,9 @@ def _replay(
         execution_policy=execution_policy,
         risk_schedule=risk_schedule,
         risk_gate=risk_gate,
+        layered_risk=config.layered_risk
+        if (config.layered_risk or {}).get("mode", "off") != "off"
+        else None,
         blocked_dates=set(
             pd.to_datetime(
                 scored_panel.loc[~scored_panel["decision_allowed"].astype(bool), "date"]
@@ -1908,6 +1927,7 @@ def _write_certified_v2(
             "qexec_run": asdict(replay.result),
             "orders": len(replay.frames["orders"]),
             "fills": len(replay.frames["fills"]),
+            **({"portfolio_risk_checks": list(replay.risk_checks)} if config.layered_risk else {}),
             "certification": "single DeterministicRunEngine -> RuleBookRiskGate -> ExactAccountLedger replay",
             "backtest_stats": json.loads(
                 replay_results(replay, config).stats.to_json(orient="records")
@@ -2104,6 +2124,12 @@ def write_equity_standard_run(
     )
     latest = run_dir.parent / "latest"
     latest.mkdir(parents=True, exist_ok=True)
+    from a_share_multifactor.layered_risk import publish_review
+
+    publish_review(replay, run_dir, config.layered_risk)
+    (latest / "layered-risk.json").unlink(missing_ok=True)
+    if (run_dir / "layered-risk.json").exists():
+        shutil.copy2(run_dir / "layered-risk.json", latest / "layered-risk.json")
     for name in ("long_short.csv", "excess_returns.csv", "turnover.csv"):
         legacy_view = latest / name
         if legacy_view.exists():
