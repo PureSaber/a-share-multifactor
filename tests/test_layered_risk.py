@@ -8,7 +8,7 @@ from a_share_multifactor.layered_risk import bind_context, publish_review, sessi
 from a_share_multifactor.run_contract import _replay
 
 
-def replay_case(tmp_path, *, cap=0.6, closed=False, joint=False):
+def replay_case(tmp_path, *, cap=0.6, closed=False, joint=False, adaptive=False, liquidity=False):
     dates = pd.bdate_range("2024-03-04", periods=5)
     panel = pd.DataFrame(
         {
@@ -29,6 +29,10 @@ def replay_case(tmp_path, *, cap=0.6, closed=False, joint=False):
         "max_stress_loss": 0.2,
         "market_drop": 0.1,
     }
+    if adaptive:
+        settings["response"] = "adaptive"
+    if liquidity:
+        settings["liquidity"] = {"participation": 0.001, "max_days": 2}
     config = AppConfig(layered_risk=settings)
     if closed:
         panel.loc[0, "volume"] = 0
@@ -80,6 +84,28 @@ def test_halted_bar_cannot_admit_order(tmp_path):
     _, report = replay_case(tmp_path, closed=True)
     assert report["blocked"] == 1 and report["orders"] == 0
     assert report["alerts"][0]["rule"] == "market.blocked"
+
+
+def test_drift_reduces_and_recovers_without_repeated_lot_sales(tmp_path):
+    replay, report = replay_case(tmp_path, cap=0.501, adaptive=True)
+    assert [t["state"] for t in report["transitions"]] == ["reduce_only", "cooldown", "recovering"]
+    assert replay.frames["fills"].side.tolist() == ["buy", "sell"]
+    assert report["realized_breaches"] == 1
+    assert report["halted_since"] is None
+
+
+def test_joint_solver_leaves_room_for_etf(tmp_path):
+    replay, report = replay_case(tmp_path, joint=True, adaptive=True)
+    assert 0 < replay.frames["fills"].quantity_units.iloc[0] <= 4000
+    assert report["blocked"] == 0
+    assert report["adjustments"] > 0
+
+
+def test_liquidation_horizon_constrains_lots(tmp_path):
+    replay, report = replay_case(tmp_path, adaptive=True, liquidity=True)
+    assert replay.frames["fills"].quantity_units.iloc[0] <= 2000
+    assert report["adjustments"] >= 1
+    assert report["exit_capacity"]["000001"]["days"] <= 2
 
 
 def test_joint_lookthrough_blocks_overlap_before_submission(tmp_path):

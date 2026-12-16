@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 
-def build(root):
+def build(root, *, simulate_etf=False):
     root.mkdir(parents=True)
     dates = pd.bdate_range("2023-11-01", periods=137)
     symbols = [f"S{i:03d}" for i in range(10)]
@@ -82,8 +82,22 @@ def build(root):
     )
     # A second, marked sleeve holds a synthetic ETF and cash. No orders are sent for that sleeve.
     peer_nav = 50000 * np.exp(rng.normal(0, 0.004, len(dates)).cumsum())
+    momentum = (
+        frame.pivot(index="date", columns="symbol", values="close")
+        .pct_change(20)
+        .fillna(0)
+        .mul(10)
+        .clip(-1, 1)
+    )
     context = {
         "evidence_kind": "synthetic",
+        "shocks": {
+            "small_cap": {"market": -0.06, "factors": {"size": 0.14}},
+            "sector": {"market": -0.04, "industries": {"sector0": -0.16}},
+            "momentum_reversal": {"market": -0.06, "factors": {"momentum": -0.12}},
+            "liquidity": {"market": -0.08, "symbols": {"S001": -0.14}},
+            "overlap": {"market": -0.05, "symbols": {"S000": -0.15, "S001": -0.15}},
+        },
         "budget_shares": {"ashare": 0.7, "fund": 0.3},
         "dynamic_budget": {"window": 10, "volatility_floor": 0.003},
         "lookthrough": {"funds": ["DEMO-ETF"], "base_currency": "CNY", "max_age_days": 365},
@@ -107,13 +121,71 @@ def build(root):
                 "available_at": d.date().isoformat() + "T07:00:00Z",
                 "companions": {"fund": {"nav": round(nav, 2), "weights": {"DEMO-ETF": 0.20}}},
                 "classifications": {s: f"sector{i % 3}" for i, s in enumerate(symbols)},
-                "exposures": {s: {"size": (i - 4.5) / 5} for i, s in enumerate(symbols)},
+                "adv": {"DEMO-ETF": 5000000},
+                "trading": {"DEMO-ETF": "both"},
+                "exposures": {
+                    s: {"size": (i - 4.5) / 5, "momentum": float(momentum.loc[d, s])}
+                    for i, s in enumerate(symbols)
+                },
             }
             for d, nav in zip(dates, peer_nav, strict=True)
         },
     }
+    if simulate_etf:
+        simulate_fund(root, frame, context)
     (root / "layered_risk.json").write_text(json.dumps(context, indent=2), encoding="utf-8")
 
 
+def simulate_fund(root, frame, context):
+    from a_share_multifactor.companion import attach_sleeve
+    from a_share_multifactor.config import AppConfig
+    from a_share_multifactor.run_contract import _replay, _write_certified_v2
+
+    # Synthetic equal-weight, daily rebalanced basket. Only the execution rules use a fixture ID.
+    stocks = frame.pivot(index="date", columns="symbol", values="close")[["S000", "S001"]]
+    price = (4 * (1 + stocks.pct_change().fillna(0).mean(axis=1)).cumprod()).round(3)
+    # Start both accounts after the template's 60-day listing warm-up.
+    price = price.iloc[59:]
+    context["sessions"] = {str(d.date()): context["sessions"][str(d.date())] for d in price.index}
+    panel = pd.DataFrame(
+        {
+            "date": price.index,
+            "symbol": "510300",
+            "open": price,
+            "high": price + 0.01,
+            "low": price - 0.01,
+            "close": price,
+            "volume": 1000000,
+            "composite_score": 1.0,
+            "source": "synthetic",
+        }
+    ).reset_index(drop=True)
+    config = AppConfig()
+    config.costs.initial_capital = 50000
+    # End the sleeve's close at the bar timestamp. A single bar per day suffices.
+    target = {
+        d.date(): {"510300": 2000 if i % 2 == 0 else 3000} for i, d in enumerate(price.index[::15])
+    }
+    directory = root / "etf-ledger"
+    directory.mkdir()
+    replay = _replay(
+        panel,
+        config,
+        directory.name,
+        account_id="fund-account",
+        strategy_id="fund",
+        target_schedule=target,
+    )
+    _write_certified_v2(directory, panel, config, None, replay=replay)
+    context["lookthrough"]["funds"] = ["510300"]
+    for disclosure in context["disclosures"]:
+        disclosure["fund_id"] = "510300"
+    for day, row in context["sessions"].items():
+        row["companions"] = {}
+        row["trading"] = {"510300": "both"}
+        row["adv"] = {"510300": float(price.loc[day]) * 1000000}
+    attach_sleeve(context, "fund", directory)
+
+
 if __name__ == "__main__":
-    build(Path(sys.argv[1]))
+    build(Path(sys.argv[1]), simulate_etf="--simulate-etf" in sys.argv)

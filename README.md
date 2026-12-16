@@ -2,6 +2,40 @@
 
 ## 四层风控与模拟成交
 
+### 运行双账本研究
+
+在一个新目录生成合成行情以及独立的 QExec ETF 模拟账本。示例中的 510300 只借用证券交易规则，价格与成分均为合成数据。ETF 在独立账户按预定日程交易。A 股账户只能读取当时已完成的估值与持仓，不会反向改写 ETF 历史。
+
+~~~sh
+python scripts/layered_demo.py paired-cache --simulate-etf
+~~~
+
+在 Quant Studio 的「A 股四类因子研究」选择「风控研究 · 配对回放」和 paired-cache。也可复制 configs/run_four_factors.yaml，替换其中的 layered_risk 段，按下方预检与回放命令运行。要复现示例，请用 weekly 调仓，输出目录指向空目录。
+
+~~~yaml
+layered_risk:
+  mode: joint
+  response: adaptive
+  study: paired
+  budget: covariance
+  scenario_set: extended
+  exit_policy: enabled
+  exit_limits: {participation: 0.05, max_days: 3, spread_bps: 5, impact_bps: 30}
+  recovery: {halt_drawdown: 0.12, resume_drawdown: 0.06, warning: 0.95, clear_sessions: 2, ramp_sessions: 3}
+  limits: {max_single_weight: 0.45}
+  account_limits: {max_single_weight: 0.60}
+  study_industry_cap: 0.40
+  study_factor_bounds: {size: [-0.50, 0.50]}
+  market_drop: 0.10
+  max_stress_loss: 0.08
+~~~
+
+配对实验使用同一评分面板、调仓日、手数与撮合规则。原始组保留市场执行规则，单独比较单股、行业、因子、退出容量，再比较三种损失预算和上下 20% 的预算变化。默认按时间先后取前 70% 和余下交易日，也可设置 holdout_start。该切分用于评价约束效果，不重新训练选股模型。费用来自账本，滑点在成交价格内。未成交比例按委托日归属，分母为委托股数。
+
+检查 latest/risk-study.json 中的 source 对应到本次 risk-study 子目录。相同配置共用一次回放。每组保留每日净值、费用、委托、成交及组合快照。按当日及此前最多 20 个交易日的平均成交额限制持仓，退出成本为估计值。优化器保留未使用的现金，不主动增加原始信号的仓位。取整后再过风控，无法通过的目标不送单。收盘触发的委托要等下一根行情撮合，样本结束仍未成交的委托见 pending_orders。示例不向券商提交订单。
+
+### 运行单账户样例
+
 在已安装锁定依赖的环境里，用一个新目录生成十只合成股票、八个因子和一组 ETF 持仓。四类因子配置默认开启单策略检查。以下回放只读取本地缓存，执行前请把配置的 `outputs_dir` 指向本次实验目录。
 
 ~~~sh

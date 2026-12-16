@@ -47,6 +47,7 @@ from a_share_multifactor.execution_models import (
 )
 from a_share_multifactor.performance import return_statistics
 from a_share_multifactor.quantile_backtest import BacktestResult, _assign_quantiles
+from a_share_multifactor.risk_response import adjust_target, liquidity_history, on_close
 
 _CATALOG_PATH = Path(__file__).resolve().parent / "data" / "a_share_instrument_catalog_v1.csv"
 _STRATEGY_ID = "a-share-multifactor-qexec"
@@ -869,9 +870,10 @@ class _TargetWeightStrategy:
             symbol: int(_decimal(quantity)) for symbol, quantity in snapshot.positions.items()
         }
         if self.risk_schedule or self.risk_limits or self.layered_risk:
-            compliant = self._portfolio_check(
+            self._portfolio_check(
                 target=current, current=current, nav=nav_decimal, event=event, stage="realized"
             )
+            compliant = on_close(self, nav)
             if (
                 not compliant
                 and self._risk_halt_reason != "optimizer_failure_holdings"
@@ -1052,6 +1054,9 @@ class _TargetWeightStrategy:
                 ),
             )
             new_target = event.trading_day in self.schedule
+            target, new_target = adjust_target(
+                self, event, current, target, nav_decimal, new_target
+            )
         if not target and not new_target and not self._target_active:
             return ()
         if not self._portfolio_check(target=target, current=current, nav=nav_decimal, event=event):
@@ -1523,6 +1528,7 @@ def _replay(
         if "decision_allowed" in scored_panel
         else set(),
     )
+    strategy.adv = liquidity_history(scored_panel, strategy.layered_risk)
     engine = DeterministicRunEngine(
         run_id=run_id,
         account_id=account_id,
@@ -2127,6 +2133,13 @@ def write_equity_standard_run(
     from a_share_multifactor.layered_risk import publish_review
 
     publish_review(replay, run_dir, config.layered_risk)
+    if (config.layered_risk or {}).get("study") == "paired":
+        from a_share_multifactor.risk_study import run_study
+
+        run_study(run_dir, scored_panel, config, replay, catalog_path)
+        shutil.copy2(run_dir / "risk-study.json", latest / "risk-study.json")
+    else:
+        (latest / "risk-study.json").unlink(missing_ok=True)
     (latest / "layered-risk.json").unlink(missing_ok=True)
     if (run_dir / "layered-risk.json").exists():
         shutil.copy2(run_dir / "layered-risk.json", latest / "layered-risk.json")
