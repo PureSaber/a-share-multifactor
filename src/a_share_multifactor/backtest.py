@@ -21,6 +21,7 @@ from a_share_multifactor.ic_analysis import (
     export_ic_series,
     ic_by_year,
 )
+from a_share_multifactor.layered_risk import bind_context
 from a_share_multifactor.preprocess import prepare_factor_panel
 from a_share_multifactor.quantile_backtest import BacktestResult, run_quantile_backtest
 from a_share_multifactor.report import write_html_report
@@ -146,7 +147,9 @@ def run_pipeline(
     dry_run: bool = False,
 ) -> tuple[BacktestResult, pd.DataFrame, Path]:
     """Run full factor research pipeline."""
-    panel = build_dataset(config, data_dir=data_dir)
+    bind_context(config, data_dir or Path("./data"))
+    read_only = (config.layered_risk or {}).get("mode", "off") != "off"
+    panel = build_dataset(config, data_dir=data_dir, read_only=read_only)
     run_metadata = {
         "dataset_snapshots": panel.attrs.get("dataset_snapshots", {}),
         "data_quality": panel.attrs.get("data_quality", {}),
@@ -163,7 +166,7 @@ def run_pipeline(
         )
     scored = synthesize(panel, config, ic_summary=ic_report)
 
-    benchmark = load_benchmark_returns(config, data_dir=data_dir)
+    benchmark = load_benchmark_returns(config, data_dir=data_dir, read_only=read_only)
     results = run_quantile_backtest(scored, config, benchmark_returns=benchmark)
 
     if dry_run:
@@ -216,9 +219,11 @@ def main() -> None:
     )
 
     config = load_config(args.config)
+    bind_context(config, args.data_dir)
     logger.info("Loaded config: universe=%s, factors=%s", config.universe, config.factors)
 
-    panel = build_dataset(config, data_dir=args.data_dir)
+    read_only = (config.layered_risk or {}).get("mode", "off") != "off"
+    panel = build_dataset(config, data_dir=args.data_dir, read_only=read_only)
     run_metadata = {
         "dataset_snapshots": panel.attrs.get("dataset_snapshots", {}),
         "data_quality": panel.attrs.get("data_quality", {}),
@@ -232,7 +237,7 @@ def main() -> None:
     factor_cols = [col for col in config.factors if col in panel.columns]
     ic_report = analyze_factors(panel, factor_cols, config.forward_return_col)
     scored = synthesize(panel, config, ic_summary=ic_report)
-    benchmark = load_benchmark_returns(config, data_dir=args.data_dir)
+    benchmark = load_benchmark_returns(config, data_dir=args.data_dir, read_only=read_only)
     results = run_quantile_backtest(scored, config, benchmark_returns=benchmark)
     validation_result = None
     if config.validation.enabled:
