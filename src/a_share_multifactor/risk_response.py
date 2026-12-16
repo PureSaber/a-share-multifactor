@@ -43,11 +43,13 @@ def trading_mode(strategy, states, day, row, symbol):
     return row.get("trading", {}).get(symbol, "both")
 
 
-def on_close(strategy, nav):
-    check = strategy._risk_checks[-1]
+def on_close(strategy, nav, compliant):
     settings = strategy.layered_risk
-    if not settings or settings.get("response") != "adaptive" or "layered" not in check:
-        return not check["has_critical"]
+    if not settings or settings.get("response") != "adaptive":
+        return compliant
+    check = strategy._risk_checks[-1]
+    if "layered" not in check:
+        return compliant
     result = check["layered"]
     metrics = result["metrics"]
     sleeve = metrics["strategies"]["ashare"]

@@ -870,10 +870,10 @@ class _TargetWeightStrategy:
             symbol: int(_decimal(quantity)) for symbol, quantity in snapshot.positions.items()
         }
         if self.risk_schedule or self.risk_limits or self.layered_risk:
-            self._portfolio_check(
+            compliant = self._portfolio_check(
                 target=current, current=current, nav=nav_decimal, event=event, stage="realized"
             )
-            compliant = on_close(self, nav)
+            compliant = on_close(self, nav, compliant)
             if (
                 not compliant
                 and self._risk_halt_reason != "optimizer_failure_holdings"
@@ -1054,9 +1054,7 @@ class _TargetWeightStrategy:
                 ),
             )
             new_target = event.trading_day in self.schedule
-            target, new_target = adjust_target(
-                self, event, current, target, nav_decimal, new_target
-            )
+        target, new_target = adjust_target(self, event, current, target, nav_decimal, new_target)
         if not target and not new_target and not self._target_active:
             return ()
         if not self._portfolio_check(target=target, current=current, nav=nav_decimal, event=event):
