@@ -34,7 +34,7 @@ PASSTHROUGH_FACTORS = {
 
 def compute_momentum(close: pd.Series, window: int = 20) -> pd.Series:
     """Legacy helper: rolling pct change on a single close series."""
-    return close.pct_change(window)
+    return close.pct_change(window, fill_method=None)
 
 
 def _northbound_chg_5d(df: pd.DataFrame) -> pd.Series:
