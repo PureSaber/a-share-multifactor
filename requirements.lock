@@ -142,7 +142,7 @@ pandas==2.3.3
     #   quant-risk-monitor
 pillow==12.3.0
     # via matplotlib
-pip-tools==7.6.2
+pip-tools==7.7.0
     # via a-share-multifactor (pyproject.toml)
 pluggy==1.6.0
     # via
@@ -273,7 +273,7 @@ xlrd==2.0.2
     # via akshare
 
 # The following packages are considered to be unsafe in a requirements file:
-pip==26.2.1
+pip==26.2.2
     # via pip-tools
 setuptools==84.0.0
     # via
