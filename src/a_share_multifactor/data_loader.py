@@ -431,8 +431,7 @@ def _normalize_index_history(hist: pd.DataFrame) -> pd.DataFrame:
     normalized = hist.rename(columns=rename)
     if not {"date", "close"}.issubset(normalized.columns):
         raise ValueError(
-            "H00300 history is missing date or close. "
-            "The price index sh000300 is not a substitute."
+            "H00300 history is missing date or close. The price index sh000300 is not a substitute."
         )
     return normalized
 
@@ -462,15 +461,17 @@ def fetch_hs300_benchmark(
     hist = _normalize_index_history(hist).sort_values("date")
     hist["date"] = pd.to_datetime(hist["date"]).dt.normalize()
     hist["close"] = pd.to_numeric(hist["close"], errors="coerce")
-    hist["benchmark_return"] = hist["close"].pct_change()
+    hist["benchmark_return"] = hist["close"].pct_change(fill_method=None)
     start = parse_date(start_date)
     end = parse_date(end_date)
     hist = hist[(hist["date"] >= start) & (hist["date"] <= end)]
     hist["benchmark_kind"] = "total_return"
     hist["benchmark_symbol"] = "H00300"
-    return hist[["date", "benchmark_return", "benchmark_kind", "benchmark_symbol"]].dropna(
-        subset=["benchmark_return"]
-    ).reset_index(drop=True)
+    return (
+        hist[["date", "benchmark_return", "benchmark_kind", "benchmark_symbol"]]
+        .dropna(subset=["benchmark_return"])
+        .reset_index(drop=True)
+    )
 
 
 def _require_total_return_benchmark(benchmark: pd.DataFrame) -> None:
