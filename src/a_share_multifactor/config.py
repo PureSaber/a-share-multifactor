@@ -142,6 +142,7 @@ class AppConfig:
     grid_search: GridSearchConfig = field(default_factory=GridSearchConfig)
     ic_decay_horizons: list[int] = field(default_factory=lambda: [1, 5, 10, 20])
     validation: ValidationConfig = field(default_factory=ValidationConfig)
+    layered_risk: dict | None = None
 
     @property
     def forward_return_col(self) -> str:
@@ -216,6 +217,7 @@ def _dict_to_config(raw: dict[str, Any]) -> AppConfig:
         ic_return_basis=raw.get("ic_return_basis", defaults.ic_return_basis),
         outputs_dir=raw.get("outputs_dir", defaults.outputs_dir),
         instrument_catalog=raw.get("instrument_catalog"),
+        layered_risk=raw.get("layered_risk"),
         data=DataPaths(
             price=data_raw.get("price", defaults.data.price),
             fundamentals=data_raw.get("fundamentals", defaults.data.fundamentals),

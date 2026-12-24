@@ -15,6 +15,7 @@ from quant_data_kit.exceptions import ValidationError
 from a_share_multifactor.calendar import rebalance_dates
 from a_share_multifactor.config import load_config
 from a_share_multifactor.data_loader import build_dataset, load_benchmark_returns
+from a_share_multifactor.layered_risk import bind_context, session_context
 from a_share_multifactor.preprocess import prepare_factor_inputs
 from a_share_multifactor.quantile_backtest import align_benchmark_returns
 from a_share_multifactor.run_contract import (
@@ -42,6 +43,9 @@ def inspect_inputs(config_path: Path, data_dir: Path, symbols_limit: int = 0) ->
         if name != "snapshot_root"
     }
     paths["instrument_catalog"] = execution_catalog(config)
+    risk_path = bind_context(config, data_dir)
+    if risk_path:
+        paths["layered_risk"] = risk_path
     identities = {name: _digest(path) for name, path in paths.items() if path.is_file()}
     panel = build_dataset(config, data_dir=data_dir, read_only=True)
     if symbols_limit > 0:
@@ -66,6 +70,10 @@ def inspect_inputs(config_path: Path, data_dir: Path, symbols_limit: int = 0) ->
         panel, catalog_path=paths["instrument_catalog"]
     )
     bars = _build_events(panel, instruments)
+    mode = (config.layered_risk or {}).get("mode", "off")
+    if mode != "off":
+        for day, at in {bar.trading_day:bar.available_at for bar in bars}.items():
+            session_context(config.layered_risk, day, at)
     if _digest(config_path) != config_hash or identities != {
         name: _digest(path) for name, path in paths.items() if path.is_file()
     }:
@@ -74,6 +82,7 @@ def inspect_inputs(config_path: Path, data_dir: Path, symbols_limit: int = 0) ->
     return {
         "schema_version": "asm.quantile-preflight/v1",
         "software_preflight": "pass",
+        "layered_risk_mode": mode,
         "read_only": True,
         "investable": False,
         "scope": "cached_data_factors_benchmark_and_execution_inputs",

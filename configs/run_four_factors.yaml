@@ -55,6 +55,13 @@ synthesis:
 
 ic_decay_horizons: [1, 5, 10, 20]
 
+layered_risk:
+  mode: single
+  limits: {max_single_weight: 0.60}
+  account_limits: {max_single_weight: 0.60}
+  market_drop: 0.10
+  max_stress_loss: 0.15
+
 costs:
   commission: 0.0003
   slippage: 0.001
