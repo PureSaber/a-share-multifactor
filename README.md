@@ -1,5 +1,62 @@
 # A-Share Multifactor
 
+## 四层风控与模拟成交
+
+### 运行双账本研究
+
+在一个新目录生成合成行情以及独立的 QExec ETF 模拟账本。示例中的 510300 只借用证券交易规则，价格与成分均为合成数据。ETF 在独立账户按预定日程交易。A 股账户只能读取当时已完成的估值与持仓，不会反向改写 ETF 历史。
+
+~~~sh
+python scripts/layered_demo.py paired-cache --simulate-etf
+~~~
+
+在 Quant Studio 的「A 股四类因子研究」选择「风控研究 · 配对回放」和 paired-cache。也可复制 configs/run_four_factors.yaml，替换其中的 layered_risk 段，按下方预检与回放命令运行。要复现示例，请用 weekly 调仓，输出目录指向空目录。
+
+~~~yaml
+layered_risk:
+  mode: joint
+  response: adaptive
+  study: paired
+  budget: covariance
+  scenario_set: extended
+  exit_policy: enabled
+  exit_limits: {participation: 0.05, max_days: 3, spread_bps: 5, impact_bps: 30}
+  recovery: {halt_drawdown: 0.12, resume_drawdown: 0.06, warning: 0.95, clear_sessions: 2, ramp_sessions: 3}
+  limits: {max_single_weight: 0.45}
+  account_limits: {max_single_weight: 0.60}
+  study_industry_cap: 0.40
+  study_factor_bounds: {size: [-0.50, 0.50]}
+  market_drop: 0.10
+  max_stress_loss: 0.08
+~~~
+
+配对实验使用同一评分面板、调仓日、手数与撮合规则。原始组保留市场执行规则，单独比较单股、行业、因子、退出容量，再比较三种损失预算和上下 20% 的预算变化。默认按时间先后取前 70% 和余下交易日，也可设置 holdout_start。该切分用于评价约束效果，不重新训练选股模型。费用来自账本，滑点在成交价格内。未成交比例按委托日归属，分母为委托股数。
+
+检查 latest/risk-study.json 中的 source 对应到本次 risk-study 子目录。相同配置共用一次回放。每组保留每日净值、费用、委托、成交及组合快照。按当日及此前最多 20 个交易日的平均成交额限制持仓，退出成本为估计值。优化器保留未使用的现金，不主动增加原始信号的仓位。取整后再过风控，无法通过的目标不送单。收盘触发的委托要等下一根行情撮合，样本结束仍未成交的委托见 pending_orders。示例不向券商提交订单。
+
+### 运行单账户样例
+
+在已安装锁定依赖的环境里，用一个新目录生成十只合成股票、八个因子和一组 ETF 持仓。四类因子配置默认开启单策略检查。以下回放只读取本地缓存，执行前请把配置的 `outputs_dir` 指向本次实验目录。
+
+~~~sh
+python scripts/layered_demo.py demo-cache
+python -m a_share_multifactor.preflight --config configs/run_four_factors.yaml --data-dir demo-cache
+python -m a_share_multifactor.backtest --config configs/run_four_factors.yaml --data-dir demo-cache
+~~~
+
+将 `layered_risk.mode` 设为 `joint` 并选择周频调仓，可复现 Quant Studio 的联合示例。`single` 只检查 A 股账户，省略该段或设为 `"off"` 保留原有执行规则。示例上限仅用于流程验证。
+
+| 检查 | 在回放中如何生效 |
+|---|---|
+| L1 组合计量 | 按收盘标记和账本权益计算权重、集中度及市场下跌情景损失 |
+| L2 交易约束 | 结合当日成交量、证券状态和可买卖方向，禁止把无法成交的委托当作持仓变动 |
+| L3 策略约束 | 按 `limits` 和可选 `factor_bounds` 检查 A 股目标与实际持仓 |
+| L4 账户约束 | 用各组合当日权益合并敞口，穿透 ETF 后检查 `account_limits` 与压力损失预算 |
+
+联合模式从缓存根目录读取 `layered_risk.json`，具体字段见 [生成脚本](scripts/layered_demo.py)。`sessions` 按交易日提供带时区的 `available_at`、其他组合的 `nav` 和 `weights`，可附分类、因子暴露与交易方向。收盘后才可得的记录不能参与当日决策。基金使用当时已披露的成分。动态预算按已完成的收盘收益计算，窗口不足时用固定份额。同一收盘的调仓复检不会增加观测数。其他组合只提供风险敞口，模拟订单仅来自 A 股策略。
+
+目标超限时不提交该次调仓。QExec 在后续行情上撮合，每日成交入账后复核持仓。持仓超限时默认暂停余下交易并继续估值。查看 `latest/layered-risk.json` 的拦截次数、首次暂停日和告警，再用当次 `standard/v2/metrics.json` 的 `portfolio_risk_checks` 对照订单、成交和净值。调仓检查次数包括卖出后再次检查的买入目标。
+
 ## 按研究目的选择入口
 
 安装并激活本仓环境后，建议从无需行情下载的合成样例开始。在仓库根目录运行以下命令，输出目录请选空目录。

@@ -207,7 +207,7 @@ quant-lab @ git+https://github.com/PureSaber/quant-lab.git@1638f7bfe57526155da99
     # via a-share-multifactor (pyproject.toml)
 quant-portfolio @ git+https://github.com/PureSaber/quant-portfolio.git@1f95b427443282c9133963867ee81c510d081bc1
     # via a-share-multifactor (pyproject.toml)
-quant-risk-monitor @ git+https://github.com/PureSaber/quant-risk-monitor.git@66a6d1e034713a7bece9293a198307d23b1882f0
+quant-risk-monitor @ git+https://github.com/PureSaber/quant-risk-monitor.git@61b40b931524cab6c36f9a6f68c440d4a198ca26
     # via a-share-multifactor (pyproject.toml)
 referencing==0.37.0
     # via
