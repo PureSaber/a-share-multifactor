@@ -1,7 +1,6 @@
 # 日／周频真实数据研究与模拟决策
 
-这个开发版本使用包含修复的 `quant-data-kit` 和 `quant-lab` 不可变提交。
-尚未替代冻结发布标签，不宣称 L2 数据 GA 或投资有效性认证。
+先用[离线样例](../README.md)检查因子输入。这里的命令会联网获取公开数据，并在输出目录创建或推进虚拟账户。需要独立实验时指定新的输出目录。
 
 ## 安装与运行
 
@@ -14,9 +13,8 @@ python -m pip check
 python -m a_share_multifactor.decision_workflow --config configs/decision_watchlist.yaml
 ```
 
-仅在跨仓库开发时才需要将三个仓库并列放置并执行 `tools/install_research_workspace.py`。
-运行前提交本地源码修改；产物记录实际 Git commit（已安装依赖读取发行元数据），
-脏工作树会阻断正式产物。`paper_state.json` 同时固定策略和内部依赖版本，
+旧版跨仓开发安装工具见 `tools/install_research_workspace.py`。
+产物记录基准 Git 提交或安装版本，以及实际导入的 Python 文件指纹。复现实验时要核对两者。`paper_state.json` 同时固定策略和内部依赖版本，
 版本变更或旧账户未记录版本时拒绝续跑，需要新建实验输出目录。
 
 默认观察名单是四只沪深主板股票，用于验证数据和工作流，不代表推荐持有。

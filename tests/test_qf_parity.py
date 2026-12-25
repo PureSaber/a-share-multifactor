@@ -9,7 +9,8 @@ from quant_factors.core import compute_factors as qf_compute
 from a_share_multifactor.factors import SHARED_QF_FACTORS, compute_factors, quant_factors_version
 
 
-def _panel(n_days: int = 260, n_symbols: int = 12) -> pd.DataFrame:
+def _panel(n_days: int = 1261, n_symbols: int = 12) -> pd.DataFrame:
+    """Include a full 1,260-day window and the inputs for the extended catalog."""
     rows = []
     rng = np.random.default_rng(42)
     for i, sym in enumerate([f"S{i:03d}" for i in range(n_symbols)]):
@@ -40,6 +41,15 @@ def _panel(n_days: int = 260, n_symbols: int = 12) -> pd.DataFrame:
                     "gross_profit": 2.0e9,
                     "total_assets": 2.0e10 + d,
                     "total_assets_prior_year": 1.8e10,
+                    "cash_dividend_ttm": 1e6 + 1000 * i,
+                    "operating_cashflow_ttm": 2e8 + 1000 * d,
+                    "total_debt": 4e8 + 1000 * i,
+                    "revenue_ttm": 3e9 + 1000 * d,
+                    "revenue_ttm_prior_year": 2e9,
+                    "analyst_revision": 0.01 * (i - 5),
+                    "expected_growth": 0.1 + 0.001 * i,
+                    "forward_net_profit": 1e8 + 1000 * i,
+                    "industry": f"Group{i % 3}",
                     "statement_currency": "CNY",
                     "market_return": 0.001 * ((d % 7) - 3),
                 }
@@ -59,7 +69,6 @@ def test_shared_factors_numeric_parity() -> None:
     for name in names:
         a = via_asm[name].to_numpy(dtype=float)
         b = via_qf[name].to_numpy(dtype=float)
-        # Allow NaN alignment on warm-up windows
-        mask = ~(np.isnan(a) | np.isnan(b))
-        assert mask.any(), f"{name} produced no overlapping values"
-        np.testing.assert_allclose(a[mask], b[mask], rtol=1e-10, atol=1e-12)
+        assert np.isfinite(a).any(), f"{name} produced no finite values"
+        # Warm-up and missing observations must agree as well as numeric values.
+        np.testing.assert_allclose(a, b, rtol=1e-10, atol=1e-12, equal_nan=True, err_msg=name)
